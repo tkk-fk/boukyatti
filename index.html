@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>棒キャッチ（反応時間トレーニング）</title>
+  <style>
+    :root{
+      --bg:#ffffff; --fg:#111; --muted:#e9eef3; --acc:#1e90ff; --good:#0ea5e9; --bad:#ef4444; --card:#f7f8fa;
+      --stage-w:min(96vw, 520px); --stage-h:min(82dvh, 680px);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; background:var(--bg); color:var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans JP", "Hiragino Kaku Gothic ProN", Arial, sans-serif;
+      display:flex; align-items:center; justify-content:center; padding:14px;
+    }
+    .app{ width:100%; max-width:680px; }
+
+    header{display:flex; gap:8px; align-items:center; justify-content:space-between; margin-bottom:10px}
+    .title{font-weight:700; letter-spacing:.02em}
+    .badge{font-size:12px; padding:2px 8px; border-radius:999px; background:var(--card);}
+
+    .controls{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px }
+    .btn{
+      border:1px solid var(--muted); background:#fff; padding:10px 14px; border-radius:999px; cursor:pointer;
+      font-weight:600; box-shadow:0 2px 0 #00000008; min-width:84px; text-align:center; user-select:none;
+    }
+    .btn[disabled]{ opacity:.5; cursor:not-allowed }
+    .btn.acc{ background:var(--acc); border-color:var(--acc); color:#fff }
+    .seg{ display:flex; background:var(--card); border:1px solid var(--muted); border-radius:999px; padding:4px }
+    .seg .btn{ background:transparent; border:none; padding:8px 12px; min-width:72px }
+    .seg .btn.active{ background:#fff; border:1px solid var(--muted); border-radius:999px }
+
+    /* --- Stage --- */
+    .stage-wrap{ display:flex; justify-content:center }
+    .stage{
+      width:var(--stage-w); height:var(--stage-h); position:relative;
+      border:2px solid var(--muted); border-radius:20px; background:linear-gradient(#fff, #fafcff);
+      overflow:hidden; touch-action:manipulation;
+    }
+    .ground{ position:absolute; left:0; right:0; bottom:0; height:36px; background:repeating-linear-gradient(90deg,#d7dee8 0 14px, #c7ced8 14px 28px) }
+
+    .stick{ position:absolute; top:0; left:50%; transform:translateX(-50%);
+      width:14px; height:36%; border-radius:8px; background:linear-gradient(#ffaa00,#ff8800);
+      box-shadow:0 6px 14px #00000022 inset, 0 8px 24px #00000018;
+    }
+    .stick::after{ /* メモリ */
+      content:""; position:absolute; left:0; right:0; top:0; bottom:0; background:
+        repeating-linear-gradient( to bottom, transparent 0 12px, #0002 12px 13px );
+      border-radius:inherit;
+    }
+
+    .message{ position:absolute; top:10px; left:50%; transform:translateX(-50%);
+      background:#00000090; color:#fff; padding:6px 10px; border-radius:10px; font-size:14px }
+
+    .tap-hint{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none }
+    .tap-pill{ background:#00000080; color:#fff; padding:12px 18px; border-radius:999px; font-weight:700; font-size:18px; letter-spacing:.04em }
+    .tap-pill.ok{ background:#111111cc }
+
+    .result{ margin-top:10px; text-align:center; min-height:2.2em }
+    .result .ok{ color:var(--good); font-weight:700 }
+    .result .ng{ color:var(--bad); font-weight:700 }
+
+    footer{ display:flex; gap:8px; justify-content:center; margin-top:10px }
+
+    @media (max-width:420px){
+      body{ padding:8px }
+      .btn{ min-width:72px; padding:9px 12px }
+      :root{ --stage-w:min(96vw, 480px); --stage-h:min(84dvh, 620px); }
+    }
+    @media (max-height:640px){
+      :root{ --stage-h:min(76dvh, 560px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="title">棒キャッチ <span class="badge">反応時間トレーニング</span></div>
+      <div class="badge" id="modeLabel">タップでキャッチ</div>
+    </header>
+
+    <div class="controls">
+      <div class="seg" role="group" aria-label="速度">
+        <button class="btn active" data-speed="slow">ゆっくり</button>
+        <button class="btn" data-speed="normal">ふつう</button>
+        <button class="btn" data-speed="fast">はやい</button>
+        <button class="btn" data-speed="hyper">こうそく</button>
+        <button class="btn" data-speed="legend">でんせつ</button>
+        <button class="btn" data-speed="ultra">ウルトラ</button>
+      </div>
+      <button class="btn acc" id="startBtn">スタート</button>
+      <button class="btn" id="resetBtn">リセット</button>
+    </div>
+
+    <div class="stage-wrap">
+      <div class="stage" id="stage" aria-label="ゲーム画面" tabindex="0">
+        <div class="stick" id="stick" aria-hidden="true"></div>
+        <div class="ground" aria-hidden="true"></div>
+        <div class="message" id="msg">スタートをおしてね</div>
+        <div class="tap-hint"><div class="tap-pill" id="tapPill">タップでキャッチ</div></div>
+      </div>
+    </div>
+
+    <div class="result" id="result"></div>
+
+    <footer>
+      <small>画面全体（ステージ）をタップ / スペースキー でもキャッチできます。</small>
+    </footer>
+  </div>
+
+  <script>
+    // -----------------------------------------
+    // 棒キャッチ（反応時間トレーニング）
+    // -----------------------------------------
+    // サウンド（Web Audio）
+    let audioCtx = null;
+    function ensureAudio(){
+      if(!audioCtx){
+        try{ audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+        catch(e){ audioCtx = null; }
+      }
+      if(audioCtx?.state === 'suspended') audioCtx.resume();
+    }
+    function playTone(freq=440, duration=0.12, type='sine', volume=0.2){
+      if(!audioCtx) return; const now = audioCtx.currentTime;
+      const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(volume, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      o.connect(g).connect(audioCtx.destination); o.start(now); o.stop(now + duration);
+    }
+    function beepSuccess(){ playTone(880,0.08,'sine',0.18); setTimeout(()=>playTone(1320,0.10,'sine',0.18), 70); }
+    function beepFail(){ playTone(220,0.12,'sawtooth',0.18); setTimeout(()=>playTone(180,0.14,'sawtooth',0.16), 90); }
+    function beepFly(){ playTone(660,0.06,'square',0.16); }
+
+    const stage = document.getElementById('stage');
+    const stick = document.getElementById('stick');
+    const msg = document.getElementById('msg');
+    const tapPill = document.getElementById('tapPill');
+    const startBtn = document.getElementById('startBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const resultEl = document.getElementById('result');
+    const speedButtons = Array.from(document.querySelectorAll('[data-speed]'));
+
+    // 表示用の重力（px/s^2）
+    const G_VISUAL = { slow: 650, normal: 1200, fast: 2200, hyper: 3600, legend: 5200, ultra: 7200 };
+    let currentSpeed = 'slow';
+
+    // 物理計算用（距離→時間）：g = 980 cm/s^2（= 9.8 m/s^2）
+    const G_REAL_CM = 980;
+
+    // 状態
+    let waiting = false;   // まだ落ちていない（ランダム待機中）
+    let dropping = false;  // 落下中
+    let finished = false;  // キャッチ済み or 失敗
+    let rafId = null;
+    let startTime = 0;     // 落下開始時間（ms）
+    let y = 0;             // 棒の上端のY位置（px）
+    let hMax = 0;          // 底面までの可動範囲（px）
+
+    function setSpeed(sp){
+      currentSpeed = sp;
+      speedButtons.forEach(b => b.classList.toggle('active', b.dataset.speed === sp));
+    }
+    speedButtons.forEach(btn=> btn.addEventListener('click',()=> setSpeed(btn.dataset.speed)));
+
+    function layout(){
+      const rect = stage.getBoundingClientRect();
+      const stickHeight = rect.height * 0.36; // CSSと同じ比率
+      stick.style.height = stickHeight + 'px';
+      hMax = rect.height - 36 /*ground*/ - stickHeight - 6; // 遊びマージン
+      // 初期位置
+      y = 0; stick.style.top = '0px';
+    }
+    window.addEventListener('resize', layout, {passive:true});
+    layout();
+
+    function resetAll(){
+      cancelAnimationFrame(rafId);
+      waiting = dropping = finished = false;
+      msg.textContent = 'スタートをおしてね';
+      tapPill.textContent = 'タップでキャッチ';
+      tapPill.classList.remove('ok');
+      y = 0; stick.style.top = '0px';
+      resultEl.textContent = '';
+    }
+
+    function scheduleDrop(){
+      resetAll();
+      const delay = 1000 + Math.random()*3000; // 1.0〜4.0秒
+      waiting = true;
+      msg.textContent = 'まってね…';
+      tapPill.textContent = 'まって…（タップしない）';
+      tapPill.classList.remove('ok');
+      setTimeout(()=>{ startDrop(); }, delay);
+    }
+
+    function startDrop(){
+      waiting = false; dropping = true; finished = false;
+      msg.textContent = 'おちた！キャッチ！';
+      tapPill.textContent = 'いま！タップ！';
+      tapPill.classList.add('ok');
+      startTime = performance.now();
+      const g = G_VISUAL[currentSpeed];
+      const start = startTime;
+      function loop(now){
+        const t = (now - start)/1000; // 秒
+        y = 0.5 * g * t * t;
+        if(y >= hMax){
+          y = hMax;
+          stick.style.top = y + 'px';
+          fail();
+          return;
+        }
+        stick.style.top = y + 'px';
+        rafId = requestAnimationFrame(loop);
+      }
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function onCatch(){
+      if(finished) return;
+      if(waiting){
+        // フライング
+        msg.textContent = 'フライング！ もういちど';
+        resultEl.innerHTML = '<span class="ng">はやすぎ！</span> スタートでリトライ';
+        navigator.vibrate?.(8); beepFly();
+        waiting = dropping = false; finished = true;
+        tapPill.textContent = 'スタートでやりなおし';
+        tapPill.classList.remove('ok');
+        return;
+      }
+      if(!dropping){ return; }
+      // 成功
+      dropping = false; finished = true;
+      cancelAnimationFrame(rafId);
+      const tMs = performance.now() - startTime; // ms
+      const tSec = tMs/1000;
+      const distanceCm = 0.5 * G_REAL_CM * tSec * tSec; // cm（理論値）
+
+      msg.textContent = 'キャッチ！';
+      tapPill.textContent = 'ナイス！';
+      tapPill.classList.remove('ok');
+      navigator.vibrate?.([10,30,10]); beepSuccess();
+
+      // 評価メッセージ（難易度共通の目安）
+      let rank = '';
+      if(tMs < 220) rank = '神速⚡️';
+      else if(tMs < 300) rank = 'はやい🌟';
+      else if(tMs < 380) rank = 'ふつう🙂';
+      else rank = 'もういっぽ💪';
+
+      resultEl.innerHTML = `<span class="ok">${rank}</span>：反応 <b>${Math.round(tMs)} ms</b> ／ おちた距離 約 <b>${distanceCm.toFixed(1)} cm</b>`;
+    }
+
+    function fail(){
+      if(finished) return;
+      dropping = false; finished = true;
+      msg.textContent = 'おしい！ まにあわなかった';
+      tapPill.textContent = 'スタートでやりなおし';
+      tapPill.classList.remove('ok');
+      resultEl.innerHTML = '<span class="ng">まにあわず…</span> つぎはつかもう！';
+      navigator.vibrate?.(20); beepFail();
+    }
+
+    // 事件（イベント）
+    startBtn.addEventListener('click', ()=>{ ensureAudio(); scheduleDrop(); });
+    resetBtn.addEventListener('click', ()=>{ resetAll(); });
+
+    // ステージ全体タップでキャッチ
+    stage.addEventListener('pointerdown', ()=>{ ensureAudio(); onCatch(); }, {passive:true});
+    // スペースキーでもキャッチ
+    stage.addEventListener('keydown', (e)=>{
+      if(e.code === 'Space'){
+        e.preventDefault(); ensureAudio(); onCatch();
+      }
+    });
+
+    // 初期表示
+    resetAll();
+  </script>
+</body>
+</html>
